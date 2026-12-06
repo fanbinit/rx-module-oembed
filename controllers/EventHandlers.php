@@ -5,6 +5,7 @@ namespace Rhymix\Modules\Oembed\Controllers;
 use Rhymix\Modules\Oembed\Models\Config as ConfigModel;
 use Rhymix\Modules\Oembed\Models\LegacyWrapper;
 use Rhymix\Modules\Oembed\Models\Registry;
+use Rhymix\Framework\Cache;
 use Rhymix\Framework\Filters\MediaFilter;
 use BaseObject;
 use Context;
@@ -113,7 +114,13 @@ class EventHandlers extends Base
       Context::loadFile(array($skinCssPath, '', '', null), true);
     }
 
-    $assets = $this->collectProviderEmbedAssets();
+    // provider 자산 맵은 코드에만 달려 있어 캐시해 둔다 — 글 보기마다 provider 를 전부 불러오지 않도록
+    $assetsCacheKey = Registry::ASSETS_CACHE_KEY . ':' . Registry::cacheVersion();
+    $assets = Cache::get($assetsCacheKey);
+    if (!is_array($assets)) {
+      $assets = $this->collectProviderEmbedAssets();
+      Cache::set($assetsCacheKey, $assets, Registry::CACHE_TTL);
+    }
     $compatibleMode = ConfigModel::isCompatibleMode();
     if ($assets === [] && !$compatibleMode) {
       return;

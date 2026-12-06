@@ -8,7 +8,8 @@ class Registry
 {
   private const PROVIDERS_DIR = __DIR__ . '/../providers';
   private const CACHE_KEY = 'oembed:registry:providers';
-  private const CACHE_TTL = 3600;
+  public const ASSETS_CACHE_KEY = 'oembed:registry:embed_assets';
+  public const CACHE_TTL = 3600;
 
   /** @var array<string, Provider>|null */
   private static ?array $providers = null;
@@ -53,7 +54,8 @@ class Registry
   public static function flush(): void
   {
     self::$providers = null;
-    Cache::delete(self::CACHE_KEY);
+    Cache::delete(self::CACHE_KEY . ':' . self::cacheVersion());
+    Cache::delete(self::ASSETS_CACHE_KEY . ':' . self::cacheVersion());
   }
 
   /**
@@ -61,7 +63,7 @@ class Registry
    */
   private static function loadProviders(): array
   {
-    $cacheKey = self::CACHE_KEY . ':' . self::computeMtime();
+    $cacheKey = self::CACHE_KEY . ':' . self::cacheVersion();
     $cached = Cache::get($cacheKey);
     $classes = is_array($cached) ? $cached : self::scanProviderClasses();
     if (!is_array($cached)) {
@@ -95,16 +97,13 @@ class Registry
   }
 
   /**
-   * Aggregate mtime so the cache invalidates when a provider file changes.
+   * providers 디렉터리의 mtime — 파일이 추가·삭제·교체(git checkout 은 지우고 새로 만든다)될 때 바뀐다.
+   * 글 보기마다 불리므로 파일별 stat 대신 디렉터리 stat 한 번으로 끝낸다.
+   * 자리에서 덮어쓴 편집은 잡지 못하므로 그때는 flush() 나 TTL 로 반영된다.
    */
-  private static function computeMtime(): int
+  public static function cacheVersion(): int
   {
-    $files = glob(self::PROVIDERS_DIR . '/*.php') ?: [];
-    $mtime = filemtime(self::PROVIDERS_DIR) ?: 0;
-    foreach ($files as $file) {
-      $mtime = max($mtime, filemtime($file) ?: 0);
-    }
-    return $mtime;
+    return filemtime(self::PROVIDERS_DIR) ?: 0;
   }
 
   /**
