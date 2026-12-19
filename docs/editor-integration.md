@@ -163,13 +163,22 @@ const FAILED_KEY = 'oembed:failed_hosts';
 const failed = JSON.parse(sessionStorage.getItem(FAILED_KEY) || '{}');
 const host = new URL(url).host;
 if (failed[host]) return;  // 즉시 종료
-// fetch 실패 시
-failed[host] = Date.now();
-sessionStorage.setItem(FAILED_KEY, JSON.stringify(failed));
+// 모듈이 { kind: 'fail' } 로 답했고 provider 가 없을 때만
+if (resp.kind === 'fail' && !resp.provider) {
+  failed[host] = Date.now();
+  sessionStorage.setItem(FAILED_KEY, JSON.stringify(failed));
+}
 ```
 
-브라우저 세션 단위라서 새로고침 시 다시 시도되며, 운영자가 어드민에서 캐시를
-강제로 비우게 할 필요가 없습니다.
+기록하는 것은 모듈이 직접 내린 실패 답뿐입니다. 요청 자체의 실패 (네트워크 끊김,
+HTTP 오류, JSON 이 아닌 응답) 는 그 주소와 무관하므로 기록하지 마세요. 기록하면
+모바일에서 망이 바뀌는 순간 한 번 실패한 것만으로 YouTube 같은 호스트가 통째로
+막힙니다. `provider` 가 함께 오면 알려진 provider 의 일시적 실패라는 뜻이므로 역시
+기록하지 않습니다.
+
+`sessionStorage` 는 탭 단위라서 같은 탭에서는 새로고침해도 남습니다. 기본 구현
+(`tpl/js/_ckeditor.js`) 처럼 기록마다 시각을 두고 1시간이 지나면 지우는 것을
+권장합니다. 운영자가 어드민에서 캐시를 강제로 비우게 할 필요는 없습니다.
 
 ## 7. 참고: 기본 CKEditor 4 통합 코드
 

@@ -34,8 +34,8 @@
       var raw = window.sessionStorage.getItem(FAILED_HOSTS_KEY);
       var failed = raw ? JSON.parse(raw) : {};
       // FAILED_HOST_TTL_MS 가 지난 항목은 만료 처리해 자동 재시도 가능하게 한다.
-      // 일시적인 네트워크 실패나 CSRF 토큰 미세팅 같은 환경 문제로 한 번
-      // 등록되면 영구 차단되는 부작용을 막는다.
+      // sessionStorage 는 같은 탭에서 새로고침해도 남으므로, 만료가 없으면 한 번
+      // 등록된 호스트가 탭을 닫을 때까지 계속 차단된다.
       var now = Date.now();
       var changed = false;
       for (var host in failed) {
@@ -115,9 +115,10 @@
       },
       body: body.toString()
     }).then(function (res) {
-      return res.ok ? res.json() : { kind: 'fail' };
+      return res.ok ? res.json() : { kind: 'error' };
     }).catch(function () {
-      return { kind: 'fail' };
+      // 네트워크 끊김, JSON 이 아닌 응답 (오류 페이지 등). 'fail' 은 모듈의 답에만 쓴다.
+      return { kind: 'error' };
     });
   }
 
@@ -216,7 +217,10 @@
         // redirect resolve 일시 차단) 라는 신호다. 1시간 짜리 host blacklist 에
         // 올리면 그 사이 같은 호스트의 다른 URL paste 도 조용히 차단되므로,
         // 이 경우엔 placeholder 만 제거하고 다음 paste 에서 다시 시도하게 둔다.
-        if (host && !resp.provider) {
+        // 요청 자체가 실패했거나 (kind 'error') 모듈이 아닌 오류 응답이 오면 호스트에
+        // 대해 알 수 있는 것이 없으므로 역시 기록하지 않는다. 모바일에서 망이 바뀌는
+        // 순간 한 번 실패했다고 YouTube 같은 호스트가 1시간 막히던 문제.
+        if (host && resp.kind === 'fail' && !resp.provider) {
           rememberFailedHost(host);
         }
         removePlaceholder(editor, url);
