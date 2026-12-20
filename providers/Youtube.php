@@ -17,6 +17,10 @@ class Youtube extends Provider
     '~(?:https?:)?//(?:www\.|m\.)?youtube\.com/watch\?(?:[^#]*&)?v=([\w-]{6,})~i' => ['video_id'],
     '~(?:https?:)?//youtu\.be/([\w-]{6,})~i' => ['video_id'],
     '~(?:https?:)?//(?:www\.|m\.)?youtube\.com/shorts/([\w-]{6,})~i' => ['video_id'],
+    // 라이브 방송(진행 중·다시보기)의 공유 주소. 영상 ID 가 일반 영상과 같아서
+    // embed/<id> 로 그대로 재생되고, oEmbed 도 이 주소를 그대로 받는다.
+    // 채널 단위 주소(/@handle/live, /channel/<id>/live)는 영상 ID 가 없어 제외.
+    '~(?:https?:)?//(?:www\.|m\.)?youtube\.com/live/([\w-]{6,})~i' => ['video_id'],
     '~(?:https?:)?//(?:www\.|m\.)?youtube\.com/embed/([\w-]{6,})~i' => ['video_id'],
   ];
 
