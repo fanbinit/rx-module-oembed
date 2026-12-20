@@ -23,6 +23,7 @@ A PSR-4 module (`Rhymix\Modules\Oembed\*`) that converts URLs into **iframe embe
 
 1. **Paste (browser)** — `tpl/js/_ckeditor.js`
    - Only standalone URLs are extracted and immediately replaced with a `<p data-oembed-pending="1">` placeholder.
+   - Two mobile inputs are taken as pastes too: iOS share-sheet "Copy" leaves only `text/uri-list` on the clipboard, so `pickPastedUrl` falls back to it when CKEditor's `dataValue` is empty (CKEditor reads `text/html`/`text/plain` only and would insert nothing); Gboard's clipboard chip/panel sends no `paste` but one `beforeinput` `insertText` with the whole address, which `onTypedAddress` cancels and replays through `editor.execCommand('paste', …)`. Typing arrives a character at a time, so a whole address in one non-composing, cancelable `insertText` is not typing.
    - `oembed:failed_hosts` in `sessionStorage` (1-hour TTL) blocks re-attempts for the same host. Only the module's own `{ kind: 'fail' }` answer without a `provider` is recorded; a request that failed (network error, HTTP error, non-JSON body — `fetchOembed` turns these into `kind: 'error'`) says nothing about the host and is not.
    - When calling `procOembedFetch`, the CSRF token is sent via both header (`X-CSRF-Token`) and form field (`_rx_csrf_token`).
    - On response, the placeholder is swapped via `CKEDITOR.dom.element.createFromHtml` — **never inject via `innerHTML` directly** (that bypasses the CKEditor sanitizer).

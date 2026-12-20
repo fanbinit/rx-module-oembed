@@ -88,6 +88,18 @@ fetch('/index.php?module=oembed&act=procOembedFetch', { ... })
 placeholder 패턴을 쓰는 이유는 fetch 가 비동기이기 때문입니다. paste 시점에
 즉시 텍스트 링크라도 보여줘야 사용자가 빈 화면을 보지 않습니다.
 
+모바일에서 주소가 들어오는 길은 `text/plain` 붙여넣기만이 아닙니다. 기본 구현
+(`tpl/js/_ckeditor.js`) 은 아래 두 경우도 붙여넣기로 처리합니다.
+
+- **iOS 공유 메뉴의 "복사"**: 클립보드에 `text/uri-list` 만 있고 `text/plain` 은
+  비어 있습니다. `text/plain` 이 비면 `text/uri-list` 에서 (주석 `#` 줄을 뺀) 주소
+  하나를 읽으세요.
+- **Android Gboard 의 클립보드 추천 칩·클립보드 패널**: `paste` 이벤트 없이 주소
+  전체가 `beforeinput` (`inputType: 'insertText'`) 한 번으로 들어옵니다. 키 입력은
+  한 글자씩, 고른 추천 낱말은 낱말 하나씩 오므로, 조합 중이 아니고 취소할 수 있는
+  `insertText` 의 `data` 가 주소 하나뿐이면 기본 입력을 막고 붙여넣기 흐름으로
+  넘기면 됩니다.
+
 ## 3. 마크업을 본문에 삽입할 때
 
 `wrapped_html` 은 **신뢰 가능한 서버 출력** 이지만, 그래도 에디터가 제공하는
