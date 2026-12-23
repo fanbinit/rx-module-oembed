@@ -34,8 +34,8 @@
       var raw = window.sessionStorage.getItem(FAILED_HOSTS_KEY);
       var failed = raw ? JSON.parse(raw) : {};
       // FAILED_HOST_TTL_MS 가 지난 항목은 만료 처리해 자동 재시도 가능하게 한다.
-      // 일시적인 네트워크 실패나 CSRF 토큰 미세팅 같은 환경 문제로 한 번
-      // 등록되면 영구 차단되는 부작용을 막는다.
+      // sessionStorage 는 같은 탭에서 새로고침해도 남으므로, 만료가 없으면 한 번
+      // 등록된 호스트가 탭을 닫을 때까지 계속 차단된다.
       var now = Date.now();
       var changed = false;
       for (var host in failed) {
@@ -115,9 +115,10 @@
       },
       body: body.toString()
     }).then(function (res) {
-      return res.ok ? res.json() : { kind: 'fail' };
+      return res.ok ? res.json() : { kind: 'error' };
     }).catch(function () {
-      return { kind: 'fail' };
+      // 네트워크 끊김, JSON 이 아닌 응답 (오류 페이지 등). 'fail' 은 모듈의 답에만 쓴다.
+      return { kind: 'error' };
     });
   }
 
@@ -129,6 +130,15 @@
     // 남기는 경우가 많다. 태그 + 공백류 제거 후 단일 URL 만 남았는지 비교한다.
     // URL_PATTERN 자체가 \s 를 배제하므로, 비교 대상도 공백 제거된 형태.
     var text = (data.dataValue || '').replace(/<[^>]+>/g, '').replace(/\s+/g, '');
+    if (!text && data.dataTransfer) {
+      // iOS 공유 메뉴의 "복사"는 주소를 text/uri-list 로만 넣는다 (text/plain 은 빈 값).
+      // CKEditor 는 text/html·text/plain 만 읽어서 dataValue 가 비고, 그대로 두면 아무것도
+      // 들어가지 않는다. 주석(#) 을 뺀 주소가 하나일 때만 쓴다.
+      var lines = String(data.dataTransfer.getData('text/uri-list') || '').split(/\r?\n/).filter(function (line) {
+        return line.trim() !== '' && line.charAt(0) !== '#';
+      });
+      text = lines.length === 1 ? lines[0].trim() : '';
+    }
     if (!text) {
       return null;
     }
@@ -188,6 +198,10 @@
     if (!url) {
       return;
     }
+    if (!evt.data.dataValue) {
+      // text/uri-list 로만 온 주소. 아래에서 변환을 건너뛰어도 주소는 들어가게 한다.
+      evt.data.dataValue = escapeHtml(url);
+    }
     var host = hostOf(url);
     if (host && loadFailedHosts()[host]) {
       debug('skip blacklisted host:', host);
@@ -216,7 +230,10 @@
         // redirect resolve 일시 차단) 라는 신호다. 1시간 짜리 host blacklist 에
         // 올리면 그 사이 같은 호스트의 다른 URL paste 도 조용히 차단되므로,
         // 이 경우엔 placeholder 만 제거하고 다음 paste 에서 다시 시도하게 둔다.
-        if (host && !resp.provider) {
+        // 요청 자체가 실패했거나 (kind 'error') 모듈이 아닌 오류 응답이 오면 호스트에
+        // 대해 알 수 있는 것이 없으므로 역시 기록하지 않는다. 모바일에서 망이 바뀌는
+        // 순간 한 번 실패했다고 YouTube 같은 호스트가 1시간 막히던 문제.
+        if (host && resp.kind === 'fail' && !resp.provider) {
           rememberFailedHost(host);
         }
         removePlaceholder(editor, url);
@@ -270,6 +287,37 @@
     }
   }
 
+  // Gboard 의 클립보드 추천 칩·클립보드 패널은 paste 이벤트 없이 복사한 글을 한 번의
+  // 입력(beforeinput insertText)으로 넣는다. 타이핑은 한 글자씩, 고른 추천 낱말은 낱말
+  // 하나씩 오므로, 주소 전체가 한 번에 들어오면 붙여넣기로 보고 CKEditor 의 paste 명령으로
+  // 넘긴다. 길게 눌러 붙여넣을 때와 같은 값(transformPlainTextToHtml)이라 이후 흐름도 같다.
+  function onTypedAddress(editor, event) {
+    if (event.inputType !== 'insertText' || event.isComposing || !event.cancelable || editor.mode !== 'wysiwyg') {
+      return;
+    }
+    var text = (event.data || '').trim();
+    var match = text.match(URL_PATTERN);
+    var paste = editor.getCommand('paste');
+    if (!match || match[0] !== text || !paste || paste.state === window.CKEDITOR.TRISTATE_DISABLED) {
+      return;
+    }
+    event.preventDefault();
+    editor.execCommand('paste', editor.editable().transformPlainTextToHtml(text));
+  }
+
+  // 본문 문서는 모드 전환·setData 때 새로 만들어지므로 그때마다 다시 단다.
+  // attachListener 로 단 리스너는 그 editable 이 떨어질 때 함께 풀린다.
+  function listenForTypedAddress(editor) {
+    var editable = editor.editable();
+    if (!editable || editable._oembedTyped) {
+      return;
+    }
+    editable._oembedTyped = true;
+    editable.attachListener(editable, 'beforeinput', function (e) {
+      onTypedAddress(editor, e.data.$);
+    });
+  }
+
   function attach(editor) {
     if (editor._oembedAttached) {
       return;
@@ -278,6 +326,10 @@
     editor.on('paste', function (e) {
       handlePaste(editor, e);
     });
+    editor.on('contentDom', function () {
+      listenForTypedAddress(editor);
+    });
+    listenForTypedAddress(editor);
   }
 
   // style.css 본문은 EventHandlers 가 매 요청마다 파일을 읽어 inline 으로

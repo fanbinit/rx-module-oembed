@@ -37,7 +37,7 @@ url=<붙여넣은 URL>
 // 1) provider 매칭 성공 → iframe/blockquote 임베드
 {
   "kind": "embed",
-  "wrapped_html": "<div editor_component=\"oembed\" data-url=\"...\"><iframe ...></iframe></div>",
+  "wrapped_html": "<div data-oembed-type=\"multimedia\" data-oembed-provider=\"Youtube\" data-url=\"...\" contenteditable=\"false\"><iframe ...></iframe></div>",
   "url": "https://www.youtube.com/watch?v=...",
   "provider": "Youtube"
 }
@@ -45,7 +45,7 @@ url=<붙여넣은 URL>
 // 2) provider 매칭 실패 + OG 메타 발견 → 미리보기 카드
 {
   "kind": "card",
-  "wrapped_html": "<div editor_component=\"oembed\" data-url=\"...\"><div class=\"preview_card_wrapper\" contenteditable=\"false\">...</div></div>",
+  "wrapped_html": "<div data-oembed-type=\"card\" data-url=\"...\" contenteditable=\"false\"><figure contenteditable=\"false\">...</figure></div>",
   "url": "https://example.com/article"
 }
 
@@ -53,11 +53,20 @@ url=<붙여넣은 URL>
 { "kind": "fail" }
 ```
 
-응답으로 받은 `wrapped_html` 의 `<div>` wrapper 에는 `editor_component="oembed"`
-(에디터 위젯 식별용) 와 `data-url` (참조용) 만 붙어 있습니다. 임베드 차원이나 카드
-메타 같은 정보는 안쪽 HTML 에 이미 포함되어 있으므로 wrapper 단계에서 중복으로
-가져갈 필요가 없습니다. 종류(embed/card) 와 provider 이름은 응답 JSON 의 `kind`,
-`provider` 필드에서 받습니다.
+응답으로 받은 `wrapped_html` 의 `<div>` wrapper 에는 `data-oembed-type`
+(wrapper 식별자 겸 종류 — `social` / `multimedia` / `card`), `data-url` (참조용),
+`contenteditable="false"` 가 붙어 있고, provider 매칭 임베드에는
+`data-oembed-provider`, 섬네일·OG 이미지가 첨부로 등록된 경우에는
+`data-oembed-file-srl` 이 추가됩니다. 임베드 차원이나 카드 메타 같은 정보는 안쪽
+HTML 에 이미 포함되어 있으므로 wrapper 단계에서 중복으로 가져갈 필요가 없습니다.
+종류(embed/card) 와 provider 이름은 응답 JSON 의 `kind`, `provider` 필드에서도
+받을 수 있습니다.
+
+> **`editor_component` 속성은 붙이지 마세요.** v1.0.4 까지는 wrapper 에
+> `editor_component="oembed"` 가 있었지만, `oembed` 는 Rhymix 에 등록된 에디터
+> 컴포넌트가 아니어서 최신 코어 (RVE-2026-31 패치 이후) 는 이 속성을 저장 시
+> 제거하고, 본문에 남아 있으면 출력 시 태그를 통째로 비웁니다. 통합 코드가
+> wrapper 를 찾을 때는 `[data-oembed-type]` 셀렉터를 사용하세요.
 
 ## 2. 통합 시 권장 흐름
 
@@ -79,6 +88,18 @@ fetch('/index.php?module=oembed&act=procOembedFetch', { ... })
 placeholder 패턴을 쓰는 이유는 fetch 가 비동기이기 때문입니다. paste 시점에
 즉시 텍스트 링크라도 보여줘야 사용자가 빈 화면을 보지 않습니다.
 
+모바일에서 주소가 들어오는 길은 `text/plain` 붙여넣기만이 아닙니다. 기본 구현
+(`tpl/js/_ckeditor.js`) 은 아래 두 경우도 붙여넣기로 처리합니다.
+
+- **iOS 공유 메뉴의 "복사"**: 클립보드에 `text/uri-list` 만 있고 `text/plain` 은
+  비어 있습니다. `text/plain` 이 비면 `text/uri-list` 에서 (주석 `#` 줄을 뺀) 주소
+  하나를 읽으세요.
+- **Android Gboard 의 클립보드 추천 칩·클립보드 패널**: `paste` 이벤트 없이 주소
+  전체가 `beforeinput` (`inputType: 'insertText'`) 한 번으로 들어옵니다. 키 입력은
+  한 글자씩, 고른 추천 낱말은 낱말 하나씩 오므로, 조합 중이 아니고 취소할 수 있는
+  `insertText` 의 `data` 가 주소 하나뿐이면 기본 입력을 막고 붙여넣기 흐름으로
+  넘기면 됩니다.
+
 ## 3. 마크업을 본문에 삽입할 때
 
 `wrapped_html` 은 **신뢰 가능한 서버 출력** 이지만, 그래도 에디터가 제공하는
@@ -98,13 +119,22 @@ placeholder 패턴을 쓰는 이유는 fetch 가 비동기이기 때문입니다
 
 ## 4. 본문 저장과 출력
 
-저장 시 본문에는 `wrapped_html` 이 통째로(`<div editor_component="oembed" data-...>`
+저장 시 본문에는 `wrapped_html` 이 통째로(`<div data-oembed-type="..." data-...>`
 와 그 안의 `<iframe>` / 카드 마크업까지) 남고, 출력 시에도 같은 마크업이 그대로
 나갑니다. 따라서 통합 코드 측에서는:
 
 - 저장 전 본문에서 oembed 마크업을 *지우거나 변형하지 마세요* — 특히 sanitizer 가
   자식 노드(`<iframe>` 등)를 떨어뜨리면 출력에서 빈 div 만 남습니다.
 - 출력 변환 로직을 따로 구현할 필요가 없습니다 — 별도 후처리가 없습니다.
+
+v1.0.4 이하에서 저장되어 `editor_component="oembed"` 가 남아 있는 본문은
+모듈이 글 보기 / 댓글 목록 렌더 직전에 현재 형태로 정규화해서 내보냅니다
+(DB 는 수정하지 않으며, 해당 글을 다시 저장하면 속성이 영구히 사라집니다).
+이 정규화는 이전 버전에서 업데이트한 사이트에서만 켜지며, 어드민 → oEmbed →
+기본 설정의 "이전 버전 게시물 호환" 으로 조정할 수 있습니다.
+HTML 페이지가 아닌 경로 (JSON API 등) 로 본문을 직접 읽어 가는 통합 코드는 구
+속성이 그대로 들어 있을 수 있으므로, wrapper 판별을 `editor_component` 가 아닌
+`data-oembed-type` 으로 해야 신·구 본문을 모두 처리할 수 있습니다.
 
 대신 한 가지 한계가 있습니다: Provider 의 `buildEmbed` 결과나 카드 템플릿이
 나중에 바뀌어도 **이미 작성된 글에는 소급 반영되지 않습니다**. 본문을 다시
@@ -145,13 +175,22 @@ const FAILED_KEY = 'oembed:failed_hosts';
 const failed = JSON.parse(sessionStorage.getItem(FAILED_KEY) || '{}');
 const host = new URL(url).host;
 if (failed[host]) return;  // 즉시 종료
-// fetch 실패 시
-failed[host] = Date.now();
-sessionStorage.setItem(FAILED_KEY, JSON.stringify(failed));
+// 모듈이 { kind: 'fail' } 로 답했고 provider 가 없을 때만
+if (resp.kind === 'fail' && !resp.provider) {
+  failed[host] = Date.now();
+  sessionStorage.setItem(FAILED_KEY, JSON.stringify(failed));
+}
 ```
 
-브라우저 세션 단위라서 새로고침 시 다시 시도되며, 운영자가 어드민에서 캐시를
-강제로 비우게 할 필요가 없습니다.
+기록하는 것은 모듈이 직접 내린 실패 답뿐입니다. 요청 자체의 실패 (네트워크 끊김,
+HTTP 오류, JSON 이 아닌 응답) 는 그 주소와 무관하므로 기록하지 마세요. 기록하면
+모바일에서 망이 바뀌는 순간 한 번 실패한 것만으로 YouTube 같은 호스트가 통째로
+막힙니다. `provider` 가 함께 오면 알려진 provider 의 일시적 실패라는 뜻이므로 역시
+기록하지 않습니다.
+
+`sessionStorage` 는 탭 단위라서 같은 탭에서는 새로고침해도 남습니다. 기본 구현
+(`tpl/js/_ckeditor.js`) 처럼 기록마다 시각을 두고 1시간이 지나면 지우는 것을
+권장합니다. 운영자가 어드민에서 캐시를 강제로 비우게 할 필요는 없습니다.
 
 ## 7. 참고: 기본 CKEditor 4 통합 코드
 
